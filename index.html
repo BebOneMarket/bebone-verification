@@ -6,8 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#FAF8F3">
   <title>BebOne – Потвърждение на имейл</title>
+
   <style>
     * { box-sizing: border-box; }
+
     body {
       margin: 0;
       min-height: 100vh;
@@ -19,6 +21,7 @@
       color: #302B25;
       font-family: Arial, sans-serif;
     }
+
     .card {
       width: 100%;
       max-width: 440px;
@@ -29,12 +32,14 @@
       border-radius: 24px;
       box-shadow: 0 12px 40px rgba(80, 60, 30, .07);
     }
+
     .logo {
       width: 190px;
       max-width: 80%;
       height: auto;
       margin-bottom: 30px;
     }
+
     .symbol {
       width: 76px;
       height: 76px;
@@ -46,27 +51,20 @@
       color: #9D7B45;
       font-size: 38px;
     }
+
     h1 {
       margin: 0 0 14px;
       font-size: 25px;
       font-weight: 600;
     }
+
     p {
       margin: 0;
       color: #8A8176;
       font-size: 16px;
       line-height: 1.65;
     }
-    .button {
-      display: inline-block;
-      margin-top: 28px;
-      padding: 14px 28px;
-      border-radius: 30px;
-      background: #C6A66B;
-      color: white;
-      text-decoration: none;
-      font-weight: 600;
-    }
+
     .footer {
       margin-top: 32px;
       font-size: 12px;
@@ -74,39 +72,105 @@
     }
   </style>
 </head>
+
 <body>
   <main class="card">
     <img class="logo"
       src="https://i.postimg.cc/13rnzVKH/Chat-GPT-Image-May-23-2026-01-04-40-AM.png"
       alt="BebOne">
 
-    <div class="symbol" id="symbol">✓</div>
-    <h1 id="heading">Проверяваме потвърждението...</h1>
+    <div class="symbol" id="symbol">…</div>
+    <h1 id="heading">Проверяваме имейла ти...</h1>
     <p id="message">Моля, изчакай малко.</p>
-
-    <a class="button" id="action" href="https://github.com/SveSimon/bebone-android">
-      Към BebOne
-    </a>
 
     <div class="footer">BebOne · Малките неща имат значение</div>
   </main>
 
-  <script>
-    const params = new URLSearchParams(window.location.search);
-    const hash = new URLSearchParams(window.location.hash.substring(1));
-    const error = params.get("error_description") || hash.get("error_description");
-    const type = params.get("type") || hash.get("type");
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
-    if (error) {
-      document.getElementById("symbol").textContent = "!";
-      document.getElementById("heading").textContent = "Потвърждението не успя";
+  <script>
+    const SUPABASE_URL = "https://tjojppyylpftehlrbdfw.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_44PbF0haiPJ-b4sSk7_qRA_9CkgDdoO";
+
+    const client = supabase.createClient(
+      SUPABASE_URL,
+      SUPABASE_KEY
+    );
+
+    function showSuccess() {
+      document.getElementById("symbol").textContent = "✓";
+      document.getElementById("heading").textContent =
+        "Имейлът е потвърден успешно!";
       document.getElementById("message").textContent =
-        "Линкът може да е изтекъл или вече използван. Опитай да поискаш нов имейл за потвърждение.";
-    } else {
-      document.getElementById("heading").textContent = "Благодарим ти!";
-      document.getElementById("message").textContent =
-        "Ако потвърждението е успешно, твоят имейл вече е активиран. Можеш да се върнеш в приложението BebOne и да влезеш в профила си.";
+        "Добре дошъл в BebOne! Вече можеш да се върнеш в приложението и да влезеш в своя профил.";
     }
+
+    function showError(message) {
+      document.getElementById("symbol").textContent = "!";
+      document.getElementById("heading").textContent =
+        "Потвърждението не успя";
+      document.getElementById("message").textContent = message;
+    }
+
+    async function verifyEmail() {
+      const params = new URLSearchParams(window.location.search);
+      const hash = new URLSearchParams(
+        window.location.hash.substring(1)
+      );
+
+      const error =
+        params.get("error_description") ||
+        hash.get("error_description") ||
+        params.get("error") ||
+        hash.get("error");
+
+      if (error) {
+        showError("Линкът може да е изтекъл или вече използван. Опитай да поискаш нов имейл за потвърждение.");
+        return;
+      }
+
+      try {
+        const code = params.get("code");
+
+        if (code) {
+          const { error: exchangeError } =
+            await client.auth.exchangeCodeForSession(code);
+
+          if (exchangeError) throw exchangeError;
+        }
+
+        const accessToken = hash.get("access_token");
+        const refreshToken = hash.get("refresh_token");
+
+        if (accessToken && refreshToken) {
+          const { error: sessionError } =
+            await client.auth.setSession({
+              access_token: accessToken,
+              refresh_token: refreshToken
+            });
+
+          if (sessionError) throw sessionError;
+        }
+
+        const { data, error: userError } =
+          await client.auth.getUser();
+
+        if (userError) throw userError;
+
+        if (data.user && data.user.email_confirmed_at) {
+          showSuccess();
+        } else {
+          showError("Не успяхме да потвърдим имейла. Провери дали линкът е валиден или поискай нов.");
+        }
+
+      } catch (e) {
+        console.error(e);
+        showError("Линкът е невалиден или е изтекъл. Моля, опитай с нов имейл за потвърждение.");
+      }
+    }
+
+    verifyEmail();
   </script>
 </body>
 </html>
+
