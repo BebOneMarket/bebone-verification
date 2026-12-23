@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#FAF8F3">
-  <title>BebOne – Потвърждение на имейл</title>
+  <title>BebOne – Потвърждение и възстановяване</title>
 
   <style>
     * { box-sizing: border-box; }
@@ -61,8 +61,54 @@
     p {
       margin: 0;
       color: #8A8176;
-      font-size: 16px;
+      font-size: 15px;
       line-height: 1.65;
+    }
+
+    .password-form {
+      display: none;
+      margin-top: 24px;
+      text-align: left;
+    }
+
+    .password-form input {
+      width: 100%;
+      padding: 15px;
+      margin-bottom: 13px;
+      border: 1px solid #E9DFCE;
+      border-radius: 12px;
+      background: #FFFEFC;
+      color: #302B25;
+      font-size: 15px;
+      outline: none;
+    }
+
+    .password-form input:focus {
+      border-color: #C6A66B;
+    }
+
+    button {
+      width: 100%;
+      padding: 16px;
+      border: none;
+      border-radius: 30px;
+      background: #C6A66B;
+      color: white;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: .6;
+      cursor: wait;
+    }
+
+    .form-message {
+      margin-top: 14px;
+      font-size: 13px;
+      line-height: 1.6;
+      text-align: center;
     }
 
     .footer {
@@ -83,6 +129,26 @@
     <h1 id="heading">Проверяваме имейла ти...</h1>
     <p id="message">Моля, изчакай малко.</p>
 
+    <div class="password-form" id="passwordForm">
+      <input
+        type="password"
+        id="newPassword"
+        placeholder="Нова парола"
+        autocomplete="new-password">
+
+      <input
+        type="password"
+        id="confirmPassword"
+        placeholder="Повтори новата парола"
+        autocomplete="new-password">
+
+      <button id="savePassword" onclick="saveNewPassword()">
+        ЗАПАЗИ НОВАТА ПАРОЛА
+      </button>
+
+      <p class="form-message" id="formMessage"></p>
+    </div>
+
     <div class="footer">BebOne · Малките неща имат значение</div>
   </main>
 
@@ -97,19 +163,88 @@
       SUPABASE_KEY
     );
 
+    let recoveryDetected = false;
+
+    client.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        recoveryDetected = true;
+        showPasswordForm();
+      }
+    });
+
     function showSuccess() {
       document.getElementById("symbol").textContent = "✓";
       document.getElementById("heading").textContent =
         "Имейлът е потвърден успешно!";
       document.getElementById("message").textContent =
         "Добре дошъл в BebOne! Вече можеш да се върнеш в приложението и да влезеш в своя профил.";
+      document.getElementById("passwordForm").style.display = "none";
     }
 
     function showError(message) {
       document.getElementById("symbol").textContent = "!";
       document.getElementById("heading").textContent =
-        "Потвърждението не успя";
+        "Възникна проблем";
       document.getElementById("message").textContent = message;
+      document.getElementById("passwordForm").style.display = "none";
+    }
+
+    function showPasswordForm() {
+      document.getElementById("symbol").textContent = "🔒";
+      document.getElementById("heading").textContent =
+        "Избери нова парола";
+      document.getElementById("message").textContent =
+        "Въведи новата си парола два пъти, за да запазиш промените.";
+
+      document.getElementById("passwordForm").style.display = "block";
+    }
+
+    async function saveNewPassword() {
+      const password = document.getElementById("newPassword").value;
+      const confirmPassword = document.getElementById("confirmPassword").value;
+      const formMessage = document.getElementById("formMessage");
+      const button = document.getElementById("savePassword");
+
+      formMessage.style.color = "#B3261E";
+      formMessage.textContent = "";
+
+      if (password.length < 6) {
+        formMessage.textContent =
+          "Паролата трябва да съдържа поне 6 символа.";
+        return;
+      }
+
+      if (password !== confirmPassword) {
+        formMessage.textContent =
+          "Двете пароли не съвпадат.";
+        return;
+      }
+
+      button.disabled = true;
+      button.textContent = "ЗАПАЗВАНЕ...";
+
+      try {
+        const { error } = await client.auth.updateUser({
+          password: password
+        });
+
+        if (error) throw error;
+
+        document.getElementById("symbol").textContent = "✓";
+        document.getElementById("heading").textContent =
+          "Паролата е променена успешно!";
+        document.getElementById("message").textContent =
+          "Вече можеш да се върнеш в приложението BebOne и да влезеш с новата си парола.";
+
+        document.getElementById("passwordForm").style.display = "none";
+
+      } catch (error) {
+        console.error(error);
+        formMessage.textContent =
+          "Не успяхме да променим паролата. Линкът може да е изтекъл. Поискай нов.";
+        button.disabled = false;
+        button.textContent = "ЗАПАЗИ НОВАТА ПАРОЛА";
+      }
     }
 
     async function verifyEmail() {
@@ -125,7 +260,9 @@
         hash.get("error");
 
       if (error) {
-        showError("Линкът може да е изтекъл или вече използван. Опитай да поискаш нов имейл за потвърждение.");
+        showError(
+          "Линкът може да е изтекъл или вече използван. Опитай да поискаш нов имейл."
+        );
         return;
       }
 
@@ -152,6 +289,15 @@
           if (sessionError) throw sessionError;
         }
 
+        if (
+          recoveryDetected ||
+          params.get("type") === "recovery" ||
+          hash.get("type") === "recovery"
+        ) {
+          showPasswordForm();
+          return;
+        }
+
         const { data, error: userError } =
           await client.auth.getUser();
 
@@ -160,12 +306,16 @@
         if (data.user && data.user.email_confirmed_at) {
           showSuccess();
         } else {
-          showError("Не успяхме да потвърдим имейла. Провери дали линкът е валиден или поискай нов.");
+          showError(
+            "Не успяхме да потвърдим имейла. Провери дали линкът е валиден."
+          );
         }
 
       } catch (e) {
         console.error(e);
-        showError("Линкът е невалиден или е изтекъл. Моля, опитай с нов имейл за потвърждение.");
+        showError(
+          "Линкът е невалиден или е изтекъл. Моля, поискай нов имейл."
+        );
       }
     }
 
@@ -173,4 +323,5 @@
   </script>
 </body>
 </html>
+
 
